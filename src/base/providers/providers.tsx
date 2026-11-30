@@ -1,5 +1,11 @@
 "use client";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  type ReactNode,
+  type ComponentProps,
+} from "react";
 import { NextIntlClientProvider } from "next-intl";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/base/components/ui/toast";
@@ -40,7 +46,7 @@ export function Providers({
   children,
 }: {
   locale: string;
-  messages: Record<string, string>;
+  messages: ComponentProps<typeof NextIntlClientProvider>["messages"];
   children: ReactNode;
 }) {
   return (

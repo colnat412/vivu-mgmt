@@ -11,6 +11,7 @@ import {
   ScrollText,
   LogOut,
   Menu,
+  Map,
 } from "lucide-react";
 import { toast } from "@/base/components/ui/toast";
 import { Brand, Preferences, Avatar, Pending } from "./common";
@@ -28,6 +29,7 @@ import type { Settings as AdminSettings } from "@/base/lib/types";
 const navigation = [
   ["/", "overview", LayoutDashboard],
   ["/users", "users", Users],
+  ["/templates", "templates", Map],
   ["/settings", "settings", Settings],
   ["/audit", "audit", ScrollText],
 ] as const;

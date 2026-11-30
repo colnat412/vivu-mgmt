@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import {
   Ellipsis,
-  Pencil,
+  SquarePen,
   Monitor,
   LockKeyhole,
   RotateCcw,
@@ -51,7 +51,7 @@ export function UserRowActions({ user }: { user: User }) {
         >
           <DropdownMenuItem asChild>
             <Link href={"/users/" + user.id + "#edit-profile"}>
-              <Pencil />
+              <SquarePen />
               {t("editUser")}
             </Link>
           </DropdownMenuItem>

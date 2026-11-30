@@ -1,4 +1,14 @@
 export function allowedAdminRoute(method: string, path: string): boolean {
+  if (method === "GET" && /^templates(?:\/[a-zA-Z0-9]+)?$/.test(path))
+    return true;
+  if (
+    method === "POST" &&
+    (path === "templates" ||
+      path === "templates/import" ||
+      /^templates\/[a-zA-Z0-9]+\/visibility$/.test(path))
+  )
+    return true;
+  if (method === "PUT" && /^templates\/[a-zA-Z0-9]+$/.test(path)) return true;
   if (method === "GET")
     return /^(me|overview|users|users\/[a-zA-Z0-9]+(?:\/sessions)?|settings|audit|login-history)$/.test(
       path,

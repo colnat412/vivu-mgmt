@@ -17,7 +17,34 @@ async function handler(request: NextRequest, context: Context) {
       const value = request.nextUrl.searchParams.get(key);
       if (value !== null) params[key] = value;
     }
-    const body = request.method === "GET" ? undefined : await request.json();
+    let body: unknown;
+    if (request.method !== "GET") {
+      const reader = request.body?.getReader();
+      if (!reader) return fail("INVALID_JSON", 400);
+      let size = 0,
+        raw = "";
+      const decoder = new TextDecoder();
+      try {
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          size += chunk.value.byteLength;
+          if (size > 3_000_000) {
+            await reader.cancel();
+            return fail("REQUEST_TOO_LARGE", 413);
+          }
+          raw += decoder.decode(chunk.value, { stream: true });
+        }
+        raw += decoder.decode();
+      } finally {
+        reader.releaseLock();
+      }
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        return fail("INVALID_JSON", 400);
+      }
+    }
     const response = await coreRequest(
       "/admin/" + path,
       request.method,

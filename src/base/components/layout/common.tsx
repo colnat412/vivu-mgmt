@@ -129,13 +129,16 @@ export function Avatar({ name, url }: { name: string; url?: string | null }) {
     </span>
   );
 }
+interface SearchFieldProps {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}
 export function SearchField({
   value,
   onChange,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
+  placeholder,
+}: SearchFieldProps) {
   const t = useTranslations();
   return (
     <div className="search-box">
@@ -144,8 +147,8 @@ export function SearchField({
         value={value}
         maxLength={100}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={t("search")}
-        aria-label={t("search")}
+        placeholder={placeholder ?? t("search")}
+        aria-label={placeholder ?? t("search")}
       />
     </div>
   );
@@ -184,15 +187,13 @@ export function Pagination({
   );
   const total = Math.max(1, data.totalPages);
   const current = Math.min(total, Math.max(1, data.page + 1));
-  const from = data.totalElements === 0 ? 0 : data.page * data.size + 1;
-  const to = Math.min(data.totalElements, (data.page + 1) * data.size);
   return (
-    <div className="table-footer paging-footer">
-      <div className="paging-summary">
-        <span className="muted small">
-          {t("displayedRows", { from, to, total: data.totalElements })}
-        </span>
-        {onPageSize && (
+    <div
+      className="table-footer paging-footer"
+      style={!onPageSize ? { justifyContent: "center" } : undefined}
+    >
+      {onPageSize && (
+        <div className="paging-summary">
           <label className="paging-size">
             <span>{t("rowsPerPage")}</span>
             <select
@@ -211,8 +212,8 @@ export function Pagination({
               ))}
             </select>
           </label>
-        )}
-      </div>
+        </div>
+      )}
       <nav aria-label={t("pagination")}>
         <ul className="paging-list">
           <li>
