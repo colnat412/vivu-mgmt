@@ -4,6 +4,8 @@ import { useTranslations } from "next-intl";
 import { toast } from "@/base/components/ui/toast";
 import { Button } from "@/base/components/ui/button";
 import { Input } from "@/base/components/ui/input";
+import { Checkbox } from "@/base/components/ui/checkbox";
+import { FileSpreadsheet } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -37,6 +39,8 @@ export function TemplateImportDialog({
   const [issues, setIssues] = useState<TemplateIssue[]>([]);
   const [step, setStep] = useState<"mapping" | "review">("mapping");
   const [reading, setReading] = useState(false);
+  const [filename, setFilename] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const convertedSource = useRef("");
@@ -55,6 +59,7 @@ export function TemplateImportDialog({
   );
   const read = async (file: File | undefined) => {
     if (!file || busy) return;
+    setFilename(file.name);
     const token = ++generation.current;
     setSheets([]);
     setParsed([]);
@@ -108,6 +113,8 @@ export function TemplateImportDialog({
     setStep("review");
     mutation.reset();
   };
+  const canPreview =
+    !reading && sheets.length > 0 && (warnings.length === 0 || acknowledged);
   const canSave =
     parsed.length > 0 &&
     parsed.length <= 50 &&
@@ -149,29 +156,56 @@ export function TemplateImportDialog({
           aria-label={t("importTitle")}
         >
           {(["mapping", "review"] as const).map((value) => (
-            <li
-              key={value}
-              aria-current={step === value ? "step" : undefined}
-              className={
-                step === value
-                  ? "rounded-md border border-primary bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-                  : "rounded-md border bg-card px-3 py-1.5 text-sm text-muted-foreground"
-              }
-            >
-              {t(value === "mapping" ? "mappingStep" : "reviewStep")}
+            <li key={value}>
+              <Button
+                type="button"
+                variant={step === value ? "default" : "outline"}
+                aria-current={step === value ? "step" : undefined}
+                disabled={
+                  busy || reading || (value === "review" && !canPreview)
+                }
+                onClick={() => {
+                  if (value === step) return;
+                  if (value === "mapping") setStep("mapping");
+                  else preview();
+                }}
+              >
+                {t(value === "mapping" ? "mappingStep" : "reviewStep")}
+              </Button>
             </li>
           ))}
         </ol>
-        {step === "mapping" && (
-          <p className="muted small break-words">{t("importHelp")}</p>
-        )}
-        <Input
-          type="file"
-          accept=".xlsx"
-          aria-label={t("chooseFile")}
-          disabled={busy}
-          onChange={(event) => void read(event.target.files?.[0])}
-        />
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || reading}
+            onClick={() => fileInput.current?.click()}
+          >
+            <FileSpreadsheet aria-hidden="true" />
+            {t("chooseFile")}
+          </Button>
+          {filename && (
+            <span
+              className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
+              title={filename}
+            >
+              {filename}
+            </span>
+          )}
+          <Input
+            ref={fileInput}
+            className="hidden"
+            type="file"
+            accept=".xlsx"
+            aria-label={t("chooseFile")}
+            disabled={busy || reading}
+            onChange={(event) => {
+              void read(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </div>
         {reading && (
           <div className="row" role="status">
             <Pending />
@@ -213,10 +247,9 @@ export function TemplateImportDialog({
               </div>
             </details>
             <label className="row gap-2 small">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={acknowledged}
-                onChange={(event) => setAcknowledged(event.target.checked)}
+                onCheckedChange={(checked) => setAcknowledged(checked === true)}
               />
               {t("acknowledgeCells")}
             </label>
@@ -225,7 +258,7 @@ export function TemplateImportDialog({
         {issues.length > 0 && (
           <div
             role="alert"
-            className="stack shrink-0 gap-2 rounded-lg border border-destructive p-3 max-h-48 overflow-y-auto"
+            className="stack shrink-0 gap-2 rounded-lg border border-red-300 bg-red-50 p-3 max-h-48 overflow-y-auto text-red-700 dark:border-red-400/40 dark:bg-red-400/5 dark:text-red-300"
           >
             {issues.slice(0, 100).map((issue, index) => (
               <p key={index} className="small">
@@ -275,24 +308,8 @@ export function TemplateImportDialog({
           <Button variant="outline" onClick={onClose} disabled={busy}>
             {t("cancel")}
           </Button>
-          {step === "review" && (
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => setStep("mapping")}
-            >
-              {t("backToMapping")}
-            </Button>
-          )}
           {step === "mapping" ? (
-            <Button
-              disabled={
-                reading ||
-                !sheets.length ||
-                (warnings.length > 0 && !acknowledged)
-              }
-              onClick={preview}
-            >
+            <Button disabled={busy || !canPreview} onClick={preview}>
               {t("createPreview")}
             </Button>
           ) : (

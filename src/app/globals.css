@@ -500,6 +500,23 @@ tbody tr:hover {
   max-width: 300px;
   overflow-wrap: anywhere;
 }
+.import-sheet th {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 13px;
+}
+.import-sheet [data-import-column] {
+  padding: 8px;
+}
+.import-sheet [data-import-row] {
+  padding: 4px;
+  font-size: 12px;
+}
+.import-sheet td {
+  padding: 0;
+  vertical-align: top;
+  white-space: normal;
+}
 .chart-bar {
   height: 6px;
   border-radius: 5px;

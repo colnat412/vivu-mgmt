@@ -43,7 +43,7 @@ export function SelectContent({
         collisionPadding={8}
         data-slot="select-content"
         className={cn(
-          "z-50 flex max-h-[var(--radix-select-content-available-height)] max-w-[calc(100vw-1rem)] min-w-[var(--radix-select-trigger-width)] flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg",
+          "z-60 flex max-h-[min(320px,var(--radix-select-content-available-height))] max-w-[calc(100vw-1rem)] min-w-[var(--radix-select-trigger-width)] flex-col overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg",
           className,
         )}
         {...props}

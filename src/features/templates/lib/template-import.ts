@@ -5,6 +5,7 @@ import {
   type TemplateIssue,
 } from "../types";
 import { CATEGORY_NAMES, loadTemplateWorkbook } from "./template-excel";
+import { parseMergeRange, type ImportMerge } from "./import-merges";
 
 export const IMPORT_FIELDS = [
   "skip",
@@ -33,6 +34,7 @@ export interface ImportSheet {
   columns: number;
   // Special values are deliberately blanked, and the user sees their coordinates.
   warnings: TemplateIssue[];
+  merges?: ImportMerge[];
 }
 export interface SheetMapping {
   enabled: boolean;
@@ -75,7 +77,16 @@ const aliases: Record<Exclude<ImportField, "skip">, string[]> = {
     "Nội dung",
     "Công việc",
   ],
-  startTime: ["BatDau", "Bắt đầu", "Start", "Start time", "Giờ bắt đầu", "Giờ"],
+  startTime: [
+    "BatDau",
+    "Bắt đầu",
+    "Start",
+    "Start time",
+    "Giờ bắt đầu",
+    "Giờ",
+    "Timeline",
+    "Thời gian",
+  ],
   endTime: ["KetThuc", "Kết thúc", "End", "End time", "Giờ kết thúc"],
   location: ["DiaChi", "Địa chỉ", "Location", "Address", "Địa điểm"],
   category: ["DanhMuc", "Danh mục", "Category", "Loại"],
@@ -189,20 +200,24 @@ export function extractImportSheets(workbook: Workbook): ImportSheet[] {
         name: sheet.name,
         columns: sheet.columnCount,
         warnings,
+        merges: (sheet.model.merges ?? []).map(parseMergeRange),
         rows: Array.from({ length: sheet.rowCount }, (_, row) =>
-          Array.from({ length: sheet.columnCount }, (_, col) =>
-            cellText(
-              sheet.getRow(row + 1).getCell(col + 1).value,
+          Array.from({ length: sheet.columnCount }, (_, col) => {
+            const cell = sheet.getRow(row + 1).getCell(col + 1);
+            return cellText(
+              cell.isMerged && cell.master.address !== cell.address
+                ? null
+                : cell.value,
               row + 1,
               col + 1,
-            ),
-          ),
+            );
+          }),
         ),
       };
     });
 }
 export async function readImportExcel(data: Uint8Array) {
-  return extractImportSheets(await loadTemplateWorkbook(data));
+  return extractImportSheets(await loadTemplateWorkbook(data, true));
 }
 const categories = new Map(
   Object.entries(CATEGORY_NAMES).map(([key, value]) => [
@@ -251,6 +266,40 @@ const readImportCost = (raw: string) => {
   if (/\p{L}/u.test(raw) || /\d\s*[-–—]\s*\d/.test(raw)) return 0;
   return Number.NaN;
 };
+/** Only standalone, explicit day labels are structural rows. */
+export const readDayHeading = (row: string[]) => {
+  const cells = [...new Set(row.map((cell) => cell.trim()).filter(Boolean))];
+  if (cells.length !== 1) return null;
+  const label = cells[0];
+  const numbered = label.match(
+    /^(?:ngày|ngay|day)\s*(\d+)(?:\s*[:–—-]\s*.+)?$/i,
+  );
+  if (numbered) return { label, number: numbered[1], date: "" };
+  const dated = label.match(
+    /^(?:(?:thứ\s*[2-7]|thu\s*[2-7]|t[2-7]|cn|chủ\s*nhật|chu\s*nhat|ngày|ngay|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*[,–—:-]?\s*)?(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}))?$/i,
+  );
+  if (!dated) return null;
+  const day = Number(dated[1]),
+    month = Number(dated[2]),
+    year = Number(dated[3] || 2000);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCDate() !== day || date.getUTCMonth() !== month - 1)
+    return null;
+  return { label, number: "", date: `${year}-${month}-${day}` };
+};
+
+const readTimeRange = (raw: string) => {
+  const match = raw.match(
+    /^(\d{1,2}[:h.]\d{2})\s*[-–—]\s*(\d{1,2}[:h.]\d{2})$/i,
+  );
+  if (!match) return null;
+  const start = timeValue(match[1])!,
+    end = timeValue(match[2])!;
+  if (![start, end].every((time) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time)))
+    return null;
+  // An overnight range has no end-day field in the template schema.
+  return end < start ? { start: null, end: null } : { start, end };
+};
 /** No input rows are silently dropped. Structural/numeric ambiguities block conversion for correction. */
 export function convertImportSheets(
   sheets: ImportSheet[],
@@ -264,6 +313,7 @@ export function convertImportSheets(
     index: number;
     values: Partial<Record<ImportField, string>>;
     fields: ImportField[];
+    dayHeading: ReturnType<typeof readDayHeading>;
   }[] = [];
   sheets.forEach((sheet, at) => {
     const mapping = mappings[at];
@@ -279,8 +329,16 @@ export function convertImportSheets(
       mapping.fields.forEach((field, col) => {
         if (field !== "skip") values[field] = row[col]?.trim() ?? "";
       });
+      const dayHeading = readDayHeading(row);
+      if (dayHeading) {
+        // A merged heading can sit in the time, location or activity column.
+        // It supplies day context, never an activity or template title.
+        for (const field of Object.keys(values) as ImportField[])
+          delete values[field];
+        if (dayHeading.number) values.day = dayHeading.number;
+      }
       // Nonempty, unmapped rows are shown as errors rather than disappearing.
-      if (Object.values(values).every((value) => !value)) {
+      if (!dayHeading && Object.values(values).every((value) => !value)) {
         issues.push({
           key: "unmappedRow",
           sheet: sheet.name,
@@ -289,7 +347,7 @@ export function convertImportSheets(
         });
         return;
       }
-      rows.push({ sheet, index, values, fields: mapping.fields });
+      rows.push({ sheet, index, values, fields: mapping.fields, dayHeading });
     });
   });
   const getGroup = (key: string) => {
@@ -324,7 +382,8 @@ export function convertImportSheets(
   const periods = new Map<string, string>();
   const inherited = new Map<string, { group: string; day: number }>();
   const currencies = new Map<string, string>();
-  for (const { sheet, index, values: v, fields } of rows) {
+  const datedDays = new Map<string, Map<string, number>>();
+  for (const { sheet, index, values: v, fields, dayHeading } of rows) {
     const problem = (key: string, column: string) =>
       issues.push({ key, sheet: sheet.name, row: index + 1, column });
     let key = v.group || v.title || inherited.get(sheet.name)?.group;
@@ -351,6 +410,18 @@ export function convertImportSheets(
         continue;
       }
       dayNumber = Number(day[1]) + Number(zeroBasedGroups.has(key));
+    }
+    if (dayHeading?.date) {
+      const sectionKey = JSON.stringify([sheet.name, key]);
+      const dates = datedDays.get(sectionKey) ?? new Map<string, number>();
+      if (!dates.has(dayHeading.date))
+        dates.set(dayHeading.date, dates.size + 1);
+      datedDays.set(sectionKey, dates);
+      dayNumber = dates.get(dayHeading.date)!;
+      if (dayNumber > 60) {
+        problem("days", "day");
+        continue;
+      }
     }
     inherited.set(sheet.name, { group: key, day: dayNumber });
     for (const field of [
@@ -396,6 +467,10 @@ export function convertImportSheets(
       });
     if (zeroBasedGroups.has(key) && v.day)
       content.snapshot.days[dayNumber - 1].title = v.day;
+    if (dayHeading) {
+      content.snapshot.days[dayNumber - 1].title = dayHeading.label;
+      continue;
+    }
     if (!v.activity && !fields.includes("activity")) continue;
     // A day-only row is a rest day; details without an activity title remain editable in review.
     if (
@@ -422,8 +497,24 @@ export function convertImportSheets(
         readImportTime(v.startTime) === null ? v.startTime : "",
       );
     const sourceStart = v.startTime || periods.get(periodKey) || "";
-    const startTime = readImportTime(sourceStart),
-      endTime = readImportTime(v.endTime ?? "");
+    const range = !v.endTime ? readTimeRange(sourceStart) : null;
+    const multipleRanges =
+      !v.endTime &&
+      /[\r\n]/.test(sourceStart) &&
+      sourceStart
+        .split(/\r?\n/)
+        .filter((line) => line.trim())
+        .every((line) => readTimeRange(line.trim()));
+    const startTime = range
+        ? range.start
+        : multipleRanges
+          ? null
+          : readImportTime(sourceStart),
+      endTime = range
+        ? range.end
+        : multipleRanges
+          ? null
+          : readImportTime(v.endTime ?? "");
     const sourceHeader =
       sheet.rows[mappings[sheets.indexOf(sheet)].headerRow - 1];
     const extraNotes: string[] = [];

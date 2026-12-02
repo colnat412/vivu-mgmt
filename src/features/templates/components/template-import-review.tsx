@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { CircleAlert } from "lucide-react";
 import { Button } from "@/base/components/ui/button";
 import { TemplateSelect } from "./template-select";
 import { TemplateContentFields } from "./template-content-fields";
@@ -80,14 +81,20 @@ export function TemplateImportReview({
       {issues.length > 0 && (
         <div
           role="status"
-          className="stack min-w-0 gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 small text-destructive"
+          className="stack min-w-0 gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm leading-6 text-foreground dark:border-red-400/40 dark:bg-red-400/5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p>{t("fixBeforeImport")}</p>
+            <div className="flex min-w-0 flex-1 items-start gap-2 text-red-700 dark:text-red-300">
+              <CircleAlert aria-hidden="true" className="size-5 shrink-0" />
+              <p className="font-semibold break-words">
+                {t("fixBeforeImport")}
+              </p>
+            </div>
             {!editing && (
               <Button
                 size="sm"
                 variant="outline"
+                className="shrink-0 text-foreground"
                 disabled={disabled}
                 onClick={() => setEditing(true)}
               >
@@ -95,20 +102,19 @@ export function TemplateImportReview({
               </Button>
             )}
           </div>
-          {issues.slice(0, 30).map((issue, index) => (
-            <p key={index}>
-              {t("templateError", {
-                template: issue.index + 1,
-                error: issue.day
+          <ul className="flex min-w-0 list-disc flex-col gap-2 pl-5 marker:text-red-700 dark:marker:text-red-300">
+            {issues.slice(0, 30).map((issue, index) => (
+              <li key={index} className="break-words">
+                {issue.day
                   ? t("activityError", {
                       day: issue.day,
                       activity: issue.activity ?? 0,
                       error: t("errors." + issue.key),
                     })
-                  : t("errors." + issue.key),
-              })}
-            </p>
-          ))}
+                  : t("errors." + issue.key)}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {editing ? (

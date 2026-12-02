@@ -7,6 +7,7 @@ import {
   type TemplateIssue,
 } from "../types";
 import { validateTemplate } from "./validate-template";
+import { parseMergeRange, mergeIndex } from "./import-merges";
 
 export const SHEETS = {
   templates: "LichTrinh",
@@ -307,8 +308,36 @@ export function parseTemplateWorkbook(workbook: Workbook): {
   return { templates, issues };
 }
 
-export async function loadTemplateWorkbook(data: Uint8Array) {
+export async function loadTemplateWorkbook(
+  data: Uint8Array,
+  preserveMerges = false,
+) {
   validateWorkbookArchive(data);
+  if (preserveMerges) {
+    // Validate ranges before ExcelJS allocates cells for them.
+    const [{ default: JSZip }, { SaxesParser }] = await Promise.all([
+      import("jszip"),
+      import("saxes"),
+    ]);
+    const zip = await JSZip.loadAsync(data);
+    let mergedCells = 0;
+    for (const entry of zip.filter((name) =>
+      /^xl\/worksheets\/[^/]+\.xml$/.test(name),
+    )) {
+      const ranges: ReturnType<typeof parseMergeRange>[] = [];
+      const parser = new SaxesParser();
+      parser.on("opentag", (tag) => {
+        if (tag.name.split(":").at(-1) !== "mergeCell") return;
+        const range = parseMergeRange(String(tag.attributes.ref ?? ""));
+        mergedCells +=
+          (range.bottom - range.top + 1) * (range.right - range.left + 1);
+        if (mergedCells > 100_000) throw Error("fileLimit");
+        ranges.push(range);
+      });
+      parser.write(await entry.async("string")).close();
+      mergeIndex(ranges);
+    }
+  }
   const { Workbook } = await import("exceljs");
   const book = new Workbook();
   await book.xlsx.load(
@@ -320,7 +349,7 @@ export async function loadTemplateWorkbook(data: Uint8Array) {
         "conditionalFormatting",
         "dataValidations",
         "extLst",
-        "mergeCells",
+        ...(preserveMerges ? [] : ["mergeCells"]),
         "hyperlinks",
       ],
     },
